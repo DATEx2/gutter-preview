@@ -1,19 +1,19 @@
 {
-  "name": "vscode-gutter-preview",
+  "name": "vscode-gutter-preview-by-datex2",
   "private": true,
   "description": "Shows image preview in the gutter and on hover",
-  "author": "Tamas Kiss",
-  "publisher": "kisstkondoros",
+  "author": "Laurențiu Macovei",
+  "publisher": "DATEx2",
   "license": "MIT",
-  "version": "0.32.2",
-  "displayName": "Image preview",
+  "version": "0.32.3",
+  "displayName": "Gutter Image Preview",
   "icon": "images/logo.png",
   "engines": {
     "vscode": "^1.88.1"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/kisstkondoros/gutter-preview.git"
+    "url": "https://github.com/datex2/gutter-preview.git"
   },
   "keywords": [
     "vscode",
