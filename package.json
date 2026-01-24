@@ -5,7 +5,7 @@
   "author": "Laurențiu Macovei",
   "publisher": "DATEx2",
   "license": "MIT",
-  "version": "0.32.3",
+  "version": "0.32.4",
   "displayName": "Gutter Image Preview",
   "icon": "images/logo.png",
   "engines": {
