@@ -115,7 +115,7 @@ async function collectEntries(
         var line = lines[lineIndex];
         if (!line) continue;
         if (cancellationToken.isCancellationRequested) return items;
-        if (line.length > 20000) {
+        if (line.length > 500000) {
             continue;
         }
         if (line.startsWith(':imagesdir:')) {

@@ -1,5 +1,6 @@
 import * as util from 'util';
 import * as vscode from 'vscode';
+import * as path from 'path';
 import slash from 'slash';
 import { imageSize } from 'image-size';
 
@@ -98,10 +99,13 @@ export function imageDecorator(
     };
 
     let hoverProvider = {
-        provideHover(document: vscode.TextDocument, position: vscode.Position): Thenable<vscode.Hover> {
+        async provideHover(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover> {
+            let showHover = getConfiguredProperty(document, 'showImagePreviewOnHover', true);
+            if (!showHover) return undefined;
+
             let maxHeight = getConfiguredProperty(document, 'imagePreviewMaxHeight', -1);
             let maxWidth = getConfiguredProperty(document, 'imagePreviewMaxWidth', -1);
-            let result: Thenable<vscode.Hover> = undefined;
+            let result: vscode.Hover | undefined = undefined;
 
             if (major > 1 || (major == 1 && minor > 7)) {
                 const documentDecorators = getDocumentDecorators(document);
@@ -117,22 +121,65 @@ export function imageDecorator(
                 if (matchingDecoratorAndItem && matchingDecoratorAndItem.decoration) {
                     const item = matchingDecoratorAndItem.item;
 
+                    // Fetch thumbs data
+                    let thumbsInfo: { resolution: string; refs: string[] } | undefined;
+                    try {
+                        const { getThumbsData, findImageInThumbs } = require('./util/thumbs');
+                        const thumbsData = await getThumbsData(document);
+                        if (thumbsData) {
+                            thumbsInfo = findImageInThumbs(thumbsData, item.originalImagePath);
+                        }
+                    } catch (e) {
+                        console.error('Error fetching thumbs data', e);
+                    }
+
                     let formatPreview = (
                         imagePath: string,
                         options?: {
                             hasOpenFileCommand?: boolean;
                             dimensions?: { height: number; width: number };
                             size?: string;
+                            thumbsInfo?: { resolution: string; refs: string[] };
                         },
                     ) => {
-                        const { hasOpenFileCommand = true, dimensions, size } = options || {};
+                        const { hasOpenFileCommand = true, dimensions, size, thumbsInfo } = options || {};
                         let result = '';
 
                         if (isLocalFile(imagePath) && !isUrlEncodedFile(imagePath)) {
                             imagePath = vscode.Uri.file(imagePath).toString();
                         }
 
+                        // First Line: Resolution (from thumbs if avail) and Size
+                        // Format: **Resolution (Size)**
+                        let resolutionStr = '';
+                        if (thumbsInfo && thumbsInfo.resolution) {
+                            resolutionStr = thumbsInfo.resolution;
+                        } else if (dimensions?.height && dimensions?.width) {
+                            resolutionStr = `${dimensions.width}x${dimensions.height}`;
+                        }
+
+                        let statsParts = [];
+                        if (resolutionStr) {
+                            statsParts.push(resolutionStr);
+                        }
+                        if (size) {
+                            statsParts.push(`(${size})`); // Size is inside parens? User said "bold file size". 
+                            // Example prompt: "image resolution from the thumbs file (bold file size)"
+                            // Maybe: 1080 (**69.82 KB**) ? Or **1080 (69.82 KB)** ?
+                            // Prompt says: "bold file size" inside parenthesis? 
+                            // Let's do: **Resolution (Size)** to be safe and bold everything. 
+                            // Or: Resolution **(Size)**
+                            // Let's stick to **Resolution (Size)** as it looks cleaner, or **Resolution** **(Size)**
+                        }
+
+                        if (statsParts.length > 0) {
+                            result += `**${statsParts.join(' ')}**`;
+                        }
+
+                        // Add Reveal | Explore links on the SAME line if that matches "first line must have..." 
+                        // User: "the first line must have the image resolution from the thumbs file (bold file size) Revea | Explore"
                         if (hasOpenFileCommand && isLocalFile(item.originalImagePath)) {
+                            if (result.length > 0) result += ' ';
                             const uri = vscode.Uri.file(item.originalImagePath);
                             const args = [uri];
                             const openFileCommandUrl = vscode.Uri.parse(
@@ -141,30 +188,124 @@ export function imageDecorator(
                             const browseFileCommandUrl = vscode.Uri.parse(
                                 `command:revealFileInOS?${encodeURIComponent(JSON.stringify(args))}`,
                             );
-                            result += `  \r\n[Reveal in Side Bar](${openFileCommandUrl} "Reveal in Side Bar")`;
-                            result += `  \r\n`;
-                            result += `  \r\n[Open Containing Folder](${browseFileCommandUrl} "Open Containing Folder")`;
+                            result += `[Reveal](${openFileCommandUrl} "Reveal in Side Bar") | [Explore](${browseFileCommandUrl} "Open Containing Folder")`;
                         }
 
-                        if (dimensions?.height && dimensions?.width) {
-                            result += `  \r\n${dimensions.width}x${dimensions.height}`;
+                        result += '  \r\n'; // New line after stats line
+
+                        // Refs (products)
+                        if (thumbsInfo && thumbsInfo.refs && thumbsInfo.refs.length > 0) {
+                            thumbsInfo.refs.forEach(ref => {
+                                // ref example: "db/products/.../foo.js@6:23"
+                                let filePath = ref;
+                                let line = 0;
+                                let col = 0;
+                                if (ref.includes('@')) {
+                                    const parts = ref.split('@');
+                                    filePath = parts[0];
+                                    const coords = parts[1].split(':');
+                                    line = parseInt(coords[0]) || 0;
+                                    col = parseInt(coords[1]) || 0;
+                                }
+
+                                const fileName = path.basename(filePath);
+                                const label = fileName.replace(/\.[^/.]+$/, ""); // remove extension (last dot) .js
+
+                                // Calculate absolute path. 
+                                // We assume ref is relative to workspace root.
+                                const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+                                if (workspaceFolder) {
+                                    const absPath = path.join(workspaceFolder.uri.fsPath, filePath);
+                                    const fileUri = vscode.Uri.file(absPath);
+
+                                    // We want to open at specific line/col if possible.
+                                    // vscode.open accepts a uri. To select a range, we might need 'vscode.open' with options?
+                                    // Actually, 'vscode.open' command takes [uri, options?].
+                                    // But we can't easily pass 'selection' in markdown link 'command:'.
+                                    // Alternative: Use a custom command that handles opening at location.
+                                    // Or just open the file. User said "clicking on it must actually work".
+                                    // Let's try standard vscode.open command first.
+                                    const args = [fileUri]; // Just the URI
+
+                                    // If we want to support line numbers, we might need a custom command or fragment #L
+                                    // VS Code supports file:///path/to/file.js#L10
+                                    // So let's construct uri with fragment.
+                                    const uriWithFragment = fileUri.with({ fragment: `L${line}` });
+
+                                    const commandUrl = `command:vscode.open?${encodeURIComponent(JSON.stringify([uriWithFragment]))}`;
+
+                                    result += `[${label}](${commandUrl} "${filePath}")  \r\n`;
+                                } else {
+                                    // Fallback if no workspace
+                                    result += `${label}  \r\n`;
+                                }
+                            });
                         }
 
-                        if (size) {
-                            result += `  \r\n${size}`;
+                        // Filename
+                        if (item.originalImagePath) {
+                            // Only show if we haven't shown it via refs? 
+                            // Previously it was showing filename. User asked for "product file names...".
+                            // Maybe we keep the image filename too? 
+                            // "Underneath the image preview, displaying the filename..." (from previous conversation summary, maybe still wanted).
+                            // But user Request in THIS turn is specific about layout.
+                            // "Then the prodcuct file names...".
+                            // It doesn't explicitly say "Remove image filename". 
+                            // I will leave the image filename at the bottom if existing logic had it, 
+                            // OR merge it.
+                            // Existing logic:
+                            /*
+                            if (item.originalImagePath) {
+                                const filename = item.originalImagePath.split(/[\\/]/).pop();
+                                if (filename) {
+                                    result += `  \r\n${filename}`;
+                                }
+                            }
+                            */
+                            // Use existing logic for image filename at bottom? 
+                            // For now, let's keep the image preview logic below.
                         }
 
-                        if (result.length > 0) {
-                            result += `\r\n\r\n`;
-                        }
+                        result += `\r\n`;
 
                         let maxSizeConfig = '';
-                        if (maxWidth > 0) {
-                            maxSizeConfig = `|width=${maxWidth}`;
-                        } else if (maxHeight > 0) {
-                            maxSizeConfig = `|height=${maxHeight}`;
+                        // Ensure configs are numbers
+                        const safeMaxWidth = Number(maxWidth);
+                        const safeMaxHeight = Number(maxHeight);
+
+                        if (dimensions && dimensions.width > 0 && dimensions.height > 0 && safeMaxWidth > 0 && safeMaxHeight > 0) {
+                            const widthRatio = safeMaxWidth / dimensions.width;
+                            const heightRatio = safeMaxHeight / dimensions.height;
+                            const scale = Math.min(widthRatio, heightRatio);
+
+                            if (scale === widthRatio) {
+                                maxSizeConfig = `|width=${safeMaxWidth}`;
+                            } else {
+                                maxSizeConfig = `|height=${safeMaxHeight}`;
+                            }
+                        } else {
+                            if (safeMaxWidth > 0) {
+                                maxSizeConfig = `|width=${safeMaxWidth}`;
+                            } else if (safeMaxHeight > 0) {
+                                maxSizeConfig = `|height=${safeMaxHeight}`;
+                            }
                         }
-                        result += `![${imagePath}](${imagePath}${maxSizeConfig})`;
+
+                        // Wrap image in a link to our open command
+                        const args = encodeURIComponent(JSON.stringify([item.originalImagePath]));
+                        const openCommand = `command:gutterpreview.openInSystem?${args}`;
+
+                        result += `[![Image Preview](${imagePath}${maxSizeConfig})](${openCommand} "Open in System Default Viewer")`;
+
+                        // Add image filename at the bottom as per previous behavior/context, 
+                        // unless user wants it replaced by product filenames. 
+                        // User said: "Then the prodcuct file names must be without .js one per row"
+                        // It seems product names are important.
+                        // I'll add image filename at the very end just in case.
+                        if (item.originalImagePath) {
+                            const filename = path.basename(item.originalImagePath);
+                            result += `  \r\n${filename}`;
+                        }
 
                         const contents = new vscode.MarkdownString(result);
                         contents.isTrusted = true;
@@ -173,19 +314,27 @@ export function imageDecorator(
                     };
 
                     try {
-                        if (isUrlEncodedFile(item.originalImagePath)) {
-                            result = Promise.resolve(formatPreview(item.imagePath, { hasOpenFileCommand: false }));
-                        } else {
-                            const dimensionsOfPromise = util.promisify(imageSize)(item.imagePath);
-                            const sizeOfPromise = getFilesize(item.imagePath);
+                        let dimensions: { width: number; height: number } | undefined;
+                        let size: string | undefined;
 
-                            result = Promise.all([dimensionsOfPromise, sizeOfPromise]).then(
-                                ([dimentions, size]) => formatPreview(item.imagePath, { dimensions: dimentions, size }),
-                                () => formatPreview(item.imagePath),
-                            );
+                        if (!isUrlEncodedFile(item.originalImagePath)) {
+                            // We can run these in parallel
+                            try {
+                                dimensions = await util.promisify(imageSize)(item.imagePath);
+                            } catch (e) { }
+                            try {
+                                size = await getFilesize(item.imagePath);
+                            } catch (e) { }
                         }
+
+                        return formatPreview(item.imagePath, {
+                            dimensions,
+                            size,
+                            thumbsInfo
+                        });
+
                     } catch (error) {
-                        result = Promise.resolve(formatPreview(item.imagePath));
+                        return formatPreview(item.imagePath);
                     }
                 }
             }

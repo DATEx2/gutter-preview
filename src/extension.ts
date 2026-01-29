@@ -1,4 +1,6 @@
 import * as path from 'path';
+import * as fs from 'fs';
+import * as os from 'os';
 import { loadConfig } from './util/ts-config-loader';
 
 import {
@@ -22,6 +24,7 @@ import {
     Location,
     LocationLink,
     OutputChannel,
+    env
 } from 'vscode';
 import { ImageInfoResponse, GutterPreviewImageRequestType } from './common/protocol';
 import { imageDecorator } from './decorator';
@@ -73,6 +76,36 @@ const loadPathsFromTSConfig = (
 };
 
 export function activate(context: ExtensionContext) {
+    // Command to open external file
+    context.subscriptions.push(commands.registerCommand('gutterpreview.openInSystem', async (filePath: string) => {
+        try {
+            if (filePath.startsWith('data:')) {
+                const match = filePath.match(/^data:image\/([a-zA-Z0-9+]+);/);
+                let ext = match ? match[1] : 'png';
+                if (ext === 'svg+xml') ext = 'svg';
+                if (ext === 'jpeg') ext = 'jpg';
+
+                const tempDir = os.tmpdir();
+                const tempFileName = `gutter-preview-${Date.now()}.${ext}`;
+                const tempFilePath = path.join(tempDir, tempFileName);
+
+                const base64Data = filePath.split(',')[1];
+                if (base64Data) {
+                    const buf = Buffer.from(base64Data, 'base64');
+                    await fs.promises.writeFile(tempFilePath, buf);
+                    const uri = Uri.file(tempFilePath);
+                    await env.openExternal(uri);
+                    return;
+                }
+            }
+
+            const uri = filePath.startsWith('data:') ? Uri.parse(filePath) : Uri.file(filePath);
+            await env.openExternal(uri);
+        } catch (e) {
+            window.showErrorMessage('Failed to open file: ' + String(e));
+        }
+    }));
+
     const storageUri = context.storageUri || context.globalStorageUri;
     if (!storageUri || !storageUri.fsPath) {
         throw new Error('The extension "vscode-gutter-preview" can not work without access to the storage!');
@@ -171,7 +204,7 @@ export function activate(context: ExtensionContext) {
                 var line = document.lineAt(lineIndex).text;
                 if (!line) continue;
                 if (token.isCancellationRequested) return Promise.reject();
-                if (line.length > 20000) {
+                if (line.length > 500000) {
                     continue;
                 }
 

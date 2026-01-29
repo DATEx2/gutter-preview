@@ -4,7 +4,7 @@ const collectMatchesForPattern = (pattern: RegExp, lineIndex: number, line: stri
     let match: RegExpExecArray;
 
     let escapeURIContent = (content: string) => {
-        if (content.indexOf(' ') > 0 || content.indexOf('"') || content.indexOf("'") > 0) {
+        if (content.indexOf(' ') > 0 || content.indexOf('"') > 0 || content.indexOf("'") > 0) {
             return (
                 content.substring(0, content.indexOf(',') + 1) +
                 encodeURIComponent(content.substring(content.indexOf(',') + 1))
@@ -31,18 +31,25 @@ const collectMatchesForPattern = (pattern: RegExp, lineIndex: number, line: stri
 
 export const dataUrlRecognizer: ImagePathRecognizer = {
     recognize: (lineIndex: number, line: string): UrlMatch[] => {
-        const urlPrefixLength = "url('".length;
         let results: UrlMatch[] = [];
 
-        results.push(...collectMatchesForPattern(/url\(\'(data:image.*)\'\)/gim, lineIndex, line));
-        results.push(...collectMatchesForPattern(/url\(\"(data:image.*)\"\)/gim, lineIndex, line));
+        const collect = (pattern: RegExp, offset: number) => {
+            const matches = collectMatchesForPattern(pattern, lineIndex, line);
+            return matches.map((p) => ({
+                ...p,
+                start: p.start + offset,
+                end: p.end + offset,
+            }));
+        };
 
-        results = results.map((p) => ({ ...p, start: p.start + urlPrefixLength, end: p.end + urlPrefixLength }));
+        results.push(...collect(/url\(\'(data:image.*)\'\)/gim, 5));
+        results.push(...collect(/url\(\"(data:image.*)\"\)/gim, 5));
+        results.push(...collect(/url\((data:image[^)]*)\)/gim, 4));
 
         if (results.length == 0) {
-            results.push(...collectMatchesForPattern(/\'(data:image[^']*)\'/gim, lineIndex, line));
-            results.push(...collectMatchesForPattern(/\"(data:image[^"]*)\"/gim, lineIndex, line));
-            results.push(...collectMatchesForPattern(/\`(data:image[^`]*)\`/gim, lineIndex, line));
+            results.push(...collect(/\'(data:image[^']*)\'/gim, 1));
+            results.push(...collect(/\"(data:image[^"]*)\"/gim, 1));
+            results.push(...collect(/\`(data:image[^`]*)\`/gim, 1));
         }
 
         return results;

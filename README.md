@@ -2,9 +2,21 @@
 
 Shows image preview in the gutter and on hover
 
+## ⚠️ Disclaimer
+
+**This extension is a fork/clone of the original [Gutter Preview](https://marketplace.visualstudio.com/items?itemName=kisstkondoros.vscode-gutter-preview) extension by kisstkondoros.** 
+
+We maintain this version to support additional features and fixes relevant to the DATEx2 workflow, which include:
+- Enhanced support for large `data:` URIs
+- Custom thumb/caching logic
+- Additional file format support
+
+All credit for the original idea and implementation goes to `kisstkondoros`.
+
 ## It looks like this
 
 ![Demonstrating svg image preview in a css file](https://raw.githubusercontent.com/kisstkondoros/gutter-preview/master/images/sample.png)
+
 
 ## Install
 
@@ -13,6 +25,11 @@ Shows image preview in the gutter and on hover
 [Direct link to Visual Studio Code Marketplace](https://marketplace.visualstudio.com/items?itemName=kisstkondoros.vscode-gutter-preview)
 
 ### Change Log
+
+-   0.32.26
+    -   Fix support for large `data:` image URIs (increased line length limit to 500k)
+    -   Fix preview rendering for large data URIs (prevent freezing by using "Image Preview" text)
+    -   Fix "Open in System" and "Click" behavior for data URIs by saving to temporary files
 
 -   0.32.4
     -   Update changelog

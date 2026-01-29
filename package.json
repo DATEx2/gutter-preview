@@ -5,7 +5,7 @@
   "author": "Laurențiu Macovei",
   "publisher": "DATEx2",
   "license": "MIT",
-  "version": "0.32.4",
+  "version": "0.32.27",
   "displayName": "Gutter Image Preview",
   "icon": "images/logo.png",
   "engines": {
@@ -58,6 +58,12 @@
           "description": "The maximum width of the image preview, if configured to > 0, it is used instead of the max height setting",
           "type": "number"
         },
+        "gutterpreview.showImagePreviewOnHover": {
+          "default": true,
+          "scope": "resource",
+          "description": "A flag which indicates whether the image preview should be shown on hover",
+          "type": "boolean"
+        },
         "gutterpreview.showImagePreviewOnGutter": {
           "default": true,
           "scope": "resource",
@@ -93,6 +99,12 @@
           "scope": "resource",
           "markdownDescription": "Sometimes image URLs without extensions (such as `https://example.com/pic/640?fmt=jpeg`) are not detected. You can now specify regular expressions to detect these URLs. configured values (such as `/^http(s)*://example.com/pic/i`) will be parsed using [regex-parser](https://github.com/IonicaBizau/regex-parser.js) and ignored if they are illegal regular expression strings.",
           "type": "array"
+        },
+        "gutterpreview.thumbsPath": {
+          "default": "thumbs.json",
+          "scope": "resource",
+          "description": "Path to the thumbs.json file relative to the workspace root",
+          "type": "string"
         }
       }
     }
@@ -101,7 +113,9 @@
   "scripts": {
     "dev": "tsup --watch",
     "build": "tsup && tsc --noEmit",
-    "vscode:prepublish": "npm run build"
+    "vscode:prepublish": "npm run build",
+    "package": "npm run build && vsce package -o gutter-preview.vsix",
+    "update-package": "npm version patch --no-git-tag-version && npm run package && antigravity --install-extension gutter-preview.vsix --force"
   },
   "devDependencies": {
     "@types/node": "^20.12.8",
